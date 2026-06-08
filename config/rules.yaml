@@ -1,0 +1,56 @@
+# llm-shield configuration
+# Companies customize this file — no code changes required.
+
+detectors:
+  # --- Built-in detectors (toggle on/off) ---
+  builtin:
+    person_name: true       # 이름 (한국어/영어)
+    phone_number: true       # 전화번호
+    email: true              # 이메일 주소
+    korean_rrn: true         # 주민등록번호
+    ip_address: true         # IP 주소
+    api_key: true            # API 키 / 토큰
+
+  # --- Regex-based custom rules ---
+  regex:
+    - name: project_code
+      pattern: "PRJ-[A-Z]{2,5}-\\d{3,6}"
+      label: PROJECT
+      description: "Internal project codes"
+
+    - name: employee_id
+      pattern: "EMP-\\d{6}"
+      label: EMPLOYEE_ID
+      description: "Employee IDs"
+
+    - name: internal_hostname
+      pattern: "\\b([a-z]+-[a-z]+-(?:prod|dev|stg)\\d*)\\b"
+      label: HOSTNAME
+      description: "Internal server hostnames"
+
+  # --- Keyword lists (exact match) ---
+  keywords:
+    - label: PROJECT
+      words:
+        - "프로젝트 알파"
+        - "프로젝트 베타"
+        - "Project Phoenix"
+
+    - label: DEPARTMENT
+      words:
+        - "전략기획팀"
+        - "보안운영팀"
+
+  # --- Plugin detectors (Python class in detectors/custom/) ---
+  plugins: []
+  # plugins:
+  #   - module: detectors.custom.my_company
+  #     class: MyCompanyDetector
+
+# Token format used in anonymized text
+token_format: "__{label}_{index}__"   # e.g. __PERSON_1__
+
+# Audit log — records what was masked (never records original values to disk)
+audit:
+  enabled: true
+  log_file: "llm_shield_audit.log"   # set to null to disable file logging

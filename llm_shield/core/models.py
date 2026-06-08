@@ -1,0 +1,36 @@
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class Span:
+    start: int
+    end: int
+    label: str          # e.g. "PERSON", "PROJECT"
+    original: str       # original text value
+    detector: str       # which detector found this
+
+
+@dataclass
+class AnonymizeResult:
+    """Returned by Shield.anonymize(). Pass session to deanonymize() later."""
+    anonymized: str
+    mapping: dict[str, str]   # token → original value
+    spans: list[Span]
+
+    def deanonymize(self, text: str) -> str:
+        """Restore original values in any text using this session's mapping."""
+        for token, original in self.mapping.items():
+            text = text.replace(token, original)
+        return text
+
+
+@dataclass
+class ShieldConfig:
+    builtin: dict[str, bool] = field(default_factory=dict)
+    regex_rules: list[dict[str, Any]] = field(default_factory=list)
+    keyword_rules: list[dict[str, Any]] = field(default_factory=list)
+    plugins: list[dict[str, str]] = field(default_factory=list)
+    token_format: str = "__{label}_{index}__"
+    audit_enabled: bool = True
+    audit_log_file: str | None = "llm_shield_audit.log"
