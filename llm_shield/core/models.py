@@ -34,5 +34,8 @@ class ShieldConfig:
     token_format: str = "__{label}_{index}__"
     audit_enabled: bool = True
     audit_log_file: str | None = "llm_shield_audit.log"
+    # List of {model, labels} dicts — supports multiple languages simultaneously.
+    # Backward-compat: if absent, falls back to spacy_model + spacy_labels (single model).
+    spacy_models: list[dict[str, Any]] = field(default_factory=list)
     spacy_model: str = "ko_core_news_lg"
     spacy_labels: set[str] = field(default_factory=lambda: {"PS", "LC", "OG"})

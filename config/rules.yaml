@@ -4,10 +4,15 @@
 detectors:
   # --- Built-in detectors (toggle on/off) ---
   builtin:
-    # spaCy NER (권장) — spacy + 한국어 모델 설치 시 활성화
+    # spaCy NER (권장) — 여러 모델을 동시에 사용해 한국어/영어 혼합 문서 처리
     spacy_ner: true
-    spacy_model: ko_core_news_lg   # ko_core_news_sm (경량) 도 가능
-    spacy_labels: [PS, LC, OG]     # PS=인물, LC=장소, OG=기관
+    spacy_models:
+      - model: ko_core_news_lg    # 한국어: PS=인물, LC=장소, OG=기관
+        labels: [PS, LC, OG]
+      - model: en_core_web_lg     # 영어: PERSON, ORG, GPE(지명)
+        labels: [PERSON, ORG, GPE]
+    # 각 모델을 경량 버전으로 교체 가능:
+    #   ko_core_news_sm / en_core_web_sm
 
     # spaCy 사용 시 person_name은 자동으로 비활성화됨 (중복 방지)
     # spaCy 미설치 시 아래 regex 기반 감지가 fallback으로 동작

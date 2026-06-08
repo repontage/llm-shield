@@ -98,6 +98,7 @@ def _parse_config(raw: dict[str, Any]) -> ShieldConfig:
         token_format=raw.get("token_format", "__{label}_{index}__"),
         audit_enabled=audit.get("enabled", True),
         audit_log_file=audit.get("log_file", "llm_shield_audit.log"),
+        spacy_models=builtin.get("spacy_models", []),
         spacy_model=builtin.get("spacy_model", "ko_core_news_lg"),
         spacy_labels=set(builtin.get("spacy_labels", ["PS", "LC", "OG"])),
     )
@@ -114,7 +115,18 @@ def _load_detectors(cfg: ShieldConfig) -> list[BaseDetector]:
 
     # spaCy NER — loaded first so its PERSON spans take priority over regex fallback
     if cfg.builtin.get("spacy_ner", False):
-        spacy_det = SpacyKorDetector(model_name=cfg.spacy_model, labels=cfg.spacy_labels)
+        from llm_shield.detectors.builtin.spacy_kor import ModelConfig
+        if cfg.spacy_models:
+            # Multi-model config: [{model: ..., labels: [...]}, ...]
+            model_configs = [
+                ModelConfig(model_name=m["model"], labels=set(m.get("labels", [])))
+                for m in cfg.spacy_models
+            ]
+        else:
+            # Backward-compat: single spacy_model + spacy_labels
+            model_configs = [ModelConfig(model_name=cfg.spacy_model, labels=cfg.spacy_labels)]
+
+        spacy_det = SpacyKorDetector(model_configs)
         detectors.append(spacy_det)
         if spacy_det.is_available():
             # Disable regex person_name when spaCy covers it (avoids double-masking)
