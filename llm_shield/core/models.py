@@ -27,10 +27,12 @@ class AnonymizeResult:
 
 @dataclass
 class ShieldConfig:
-    builtin: dict[str, bool] = field(default_factory=dict)
+    builtin: dict[str, Any] = field(default_factory=dict)
     regex_rules: list[dict[str, Any]] = field(default_factory=list)
     keyword_rules: list[dict[str, Any]] = field(default_factory=list)
     plugins: list[dict[str, str]] = field(default_factory=list)
     token_format: str = "__{label}_{index}__"
     audit_enabled: bool = True
     audit_log_file: str | None = "llm_shield_audit.log"
+    spacy_model: str = "ko_core_news_lg"
+    spacy_labels: set[str] = field(default_factory=lambda: {"PS", "LC", "OG"})

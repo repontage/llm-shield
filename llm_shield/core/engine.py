@@ -89,26 +89,38 @@ class Shield:
 def _parse_config(raw: dict[str, Any]) -> ShieldConfig:
     d = raw.get("detectors", {})
     audit = raw.get("audit", {})
+    builtin = d.get("builtin", {})
     return ShieldConfig(
-        builtin=d.get("builtin", {}),
+        builtin=builtin,
         regex_rules=d.get("regex", []),
         keyword_rules=d.get("keywords", []),
         plugins=d.get("plugins", []),
         token_format=raw.get("token_format", "__{label}_{index}__"),
         audit_enabled=audit.get("enabled", True),
         audit_log_file=audit.get("log_file", "llm_shield_audit.log"),
+        spacy_model=builtin.get("spacy_model", "ko_core_news_lg"),
+        spacy_labels=set(builtin.get("spacy_labels", ["PS", "LC", "OG"])),
     )
 
 
 def _load_detectors(cfg: ShieldConfig) -> list[BaseDetector]:
     from llm_shield.detectors.builtin.pii import PiiDetector
     from llm_shield.detectors.builtin.secrets import SecretsDetector
+    from llm_shield.detectors.builtin.spacy_kor import SpacyKorDetector
     from llm_shield.detectors.regex_detector import RegexDetector
     from llm_shield.detectors.keyword_detector import KeywordDetector
 
     detectors: list[BaseDetector] = []
 
-    # Builtin
+    # spaCy NER — loaded first so its PERSON spans take priority over regex fallback
+    if cfg.builtin.get("spacy_ner", False):
+        spacy_det = SpacyKorDetector(model_name=cfg.spacy_model, labels=cfg.spacy_labels)
+        detectors.append(spacy_det)
+        if spacy_det.is_available():
+            # Disable regex person_name when spaCy covers it (avoids double-masking)
+            cfg.builtin = {**cfg.builtin, "person_name": False}
+
+    # Builtin regex-based detectors
     if any(cfg.builtin.get(k) for k in ("person_name", "phone_number", "email", "korean_rrn")):
         detectors.append(PiiDetector(cfg.builtin))
     if cfg.builtin.get("api_key") or cfg.builtin.get("ip_address"):

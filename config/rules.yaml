@@ -4,7 +4,14 @@
 detectors:
   # --- Built-in detectors (toggle on/off) ---
   builtin:
-    person_name: true       # 이름 (한국어/영어)
+    # spaCy NER (권장) — spacy + 한국어 모델 설치 시 활성화
+    spacy_ner: true
+    spacy_model: ko_core_news_lg   # ko_core_news_sm (경량) 도 가능
+    spacy_labels: [PS, LC, OG]     # PS=인물, LC=장소, OG=기관
+
+    # spaCy 사용 시 person_name은 자동으로 비활성화됨 (중복 방지)
+    # spaCy 미설치 시 아래 regex 기반 감지가 fallback으로 동작
+    person_name: true       # 이름 (직함 뒤에 나오는 한국어 이름, regex 기반)
     phone_number: true       # 전화번호
     email: true              # 이메일 주소
     korean_rrn: true         # 주민등록번호
