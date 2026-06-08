@@ -26,6 +26,15 @@ class AnonymizeResult:
 
 
 @dataclass
+class RouterConfig:
+    enabled: bool = False
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2"
+    threshold: float = 5.0
+    label_weights: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
 class ShieldConfig:
     builtin: dict[str, Any] = field(default_factory=dict)
     regex_rules: list[dict[str, Any]] = field(default_factory=list)
@@ -34,8 +43,7 @@ class ShieldConfig:
     token_format: str = "__{label}_{index}__"
     audit_enabled: bool = True
     audit_log_file: str | None = "llm_shield_audit.log"
-    # List of {model, labels} dicts — supports multiple languages simultaneously.
-    # Backward-compat: if absent, falls back to spacy_model + spacy_labels (single model).
     spacy_models: list[dict[str, Any]] = field(default_factory=list)
     spacy_model: str = "ko_core_news_lg"
     spacy_labels: set[str] = field(default_factory=lambda: {"PS", "LC", "OG"})
+    router: RouterConfig = field(default_factory=RouterConfig)

@@ -66,3 +66,22 @@ token_format: "__{label}_{index}__"   # e.g. __PERSON_1__
 audit:
   enabled: true
   log_file: "llm_shield_audit.log"   # set to null to disable file logging
+
+# ─── On-premises routing ────────────────────────────────────────────────────
+# 민감도 점수가 threshold 이상이면 외부 LLM 대신 로컬 Ollama로 라우팅합니다.
+# Ollama 설치: https://ollama.com  →  ollama pull llama3.2
+routing:
+  enabled: false                        # true로 변경하면 활성화
+  ollama_url: http://localhost:11434    # Ollama 주소
+  ollama_model: llama3.2               # Ollama 모델명 (비우면 원본 모델명 유지)
+  threshold: 5.0                        # 이 점수 이상이면 Ollama로 전환
+
+  # 레이블별 민감도 가중치 (기본값 덮어쓰기)
+  # 기본값: RRN=10, API_KEY=8, PERSON=3, PHONE=3, EMAIL=2, ORG/LOCATION/PROJECT=1
+  label_weights:
+    RRN: 10        # 주민등록번호 — 최고 민감
+    API_KEY: 8
+    PERSON: 3
+    PHONE: 3
+    EMAIL: 2
+    EMPLOYEE_ID: 4

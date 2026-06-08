@@ -1,11 +1,10 @@
 """
-OpenAI-compatible proxy server.
+OpenAI-compatible proxy server with routing and dashboard.
 
 Usage:
   llm-shield proxy --port 8080 --upstream https://api.openai.com
 
-Then point your app at http://localhost:8080 instead of api.openai.com.
-No other code changes needed.
+Dashboard: http://localhost:8080/dashboard/
 """
 
 from __future__ import annotations
@@ -13,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -21,12 +19,15 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse
 
 from llm_shield.core.engine import Shield
+from llm_shield.core.models import Span
+from llm_shield.core.stats import StatsCollector
 
 logger = logging.getLogger("llm_shield.proxy")
 
 _shield: Shield | None = None
 _upstream: str = "https://api.openai.com"
 _client: httpx.AsyncClient | None = None
+_stats = StatsCollector()
 
 
 @asynccontextmanager
@@ -39,6 +40,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="llm-shield proxy", lifespan=lifespan)
 
+# Mount dashboard at /dashboard — done after app creation so _stats is shared
+from llm_shield.adapters.dashboard.server import create_dashboard_app
+app.mount("/dashboard", create_dashboard_app(_stats))
+
 
 def init(shield: Shield, upstream: str) -> None:
     global _shield, _upstream
@@ -47,31 +52,45 @@ def init(shield: Shield, upstream: str) -> None:
 
 
 # ------------------------------------------------------------------
-# Chat completions — anonymize request, forward, deanonymize response
+# Chat completions
 # ------------------------------------------------------------------
 
 @app.post("/v1/chat/completions")
 async def chat_completions(request: Request) -> Response:
     body = await request.json()
-    session = _anonymize_messages(body)
+    mapping, spans = _anonymize_messages(body)
+
+    # Routing decision
+    decision = _shield.router.decide(spans) if _shield else None
+    target = _upstream
+    if decision and decision.target == "ollama":
+        target = _shield.router.resolve_url(decision, _upstream)
+        _shield.router.maybe_override_model(body, decision)
+
+    _stats.record(spans, decision.target if decision else "upstream",
+                  decision.score if decision else 0.0)
 
     headers = _forward_headers(request)
     stream = body.get("stream", False)
 
     if stream:
         return StreamingResponse(
-            _stream_upstream(body, headers, session),
+            _stream_upstream(body, headers, mapping, target),
             media_type="text/event-stream",
         )
 
-    resp = await _client.post(f"{_upstream}/v1/chat/completions", json=body, headers=headers)
+    resp = await _client.post(f"{target}/v1/chat/completions", json=body, headers=headers)
     result = resp.json()
-    _deanonymize_response(result, session)
-    return Response(content=json.dumps(result), status_code=resp.status_code, media_type="application/json")
+    _deanonymize_response(result, mapping)
+    return Response(
+        content=json.dumps(result, ensure_ascii=False),
+        status_code=resp.status_code,
+        media_type="application/json",
+    )
 
 
 # ------------------------------------------------------------------
-# Pass-through for all other endpoints (embeddings, models, etc.)
+# Pass-through for all other endpoints
 # ------------------------------------------------------------------
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
@@ -92,23 +111,26 @@ async def passthrough(request: Request, path: str) -> Response:
 # Helpers
 # ------------------------------------------------------------------
 
-def _anonymize_messages(body: dict[str, Any]) -> dict[str, str]:
-    """Anonymize all message content in-place. Returns token→original mapping."""
+def _anonymize_messages(body: dict[str, Any]) -> tuple[dict[str, str], list[Span]]:
+    """Anonymize all message content in-place. Returns (mapping, all_spans)."""
     if _shield is None:
-        return {}
+        return {}, []
     combined_mapping: dict[str, str] = {}
+    all_spans: list[Span] = []
     for msg in body.get("messages", []):
         if isinstance(msg.get("content"), str):
             result = _shield.anonymize(msg["content"])
             msg["content"] = result.anonymized
             combined_mapping.update(result.mapping)
+            all_spans.extend(result.spans)
         elif isinstance(msg.get("content"), list):
             for part in msg["content"]:
                 if part.get("type") == "text":
                     result = _shield.anonymize(part["text"])
                     part["text"] = result.anonymized
                     combined_mapping.update(result.mapping)
-    return combined_mapping
+                    all_spans.extend(result.spans)
+    return combined_mapping, all_spans
 
 
 def _deanonymize_response(result: dict[str, Any], mapping: dict[str, str]) -> None:
@@ -121,8 +143,10 @@ def _deanonymize_response(result: dict[str, Any], mapping: dict[str, str]) -> No
                 msg["content"] = msg["content"].replace(token, original)
 
 
-async def _stream_upstream(body: dict, headers: dict, mapping: dict[str, str]):
-    async with _client.stream("POST", f"{_upstream}/v1/chat/completions", json=body, headers=headers) as resp:
+async def _stream_upstream(body: dict, headers: dict, mapping: dict[str, str], target: str):
+    async with _client.stream(
+        "POST", f"{target}/v1/chat/completions", json=body, headers=headers
+    ) as resp:
         async for line in resp.aiter_lines():
             if line.startswith("data: ") and line != "data: [DONE]":
                 try:
@@ -132,7 +156,7 @@ async def _stream_upstream(body: dict, headers: dict, mapping: dict[str, str]):
                         if isinstance(delta.get("content"), str):
                             for token, original in mapping.items():
                                 delta["content"] = delta["content"].replace(token, original)
-                    yield f"data: {json.dumps(chunk)}\n\n"
+                    yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
                     continue
                 except json.JSONDecodeError:
                     pass

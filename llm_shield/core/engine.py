@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from llm_shield.core.base_detector import BaseDetector
-from llm_shield.core.models import AnonymizeResult, ShieldConfig, Span
+from llm_shield.core.models import AnonymizeResult, RouterConfig, ShieldConfig, Span
 
 logger = logging.getLogger("llm_shield")
 
@@ -25,9 +25,11 @@ class Shield:
     """
 
     def __init__(self, config: ShieldConfig, detectors: list[BaseDetector] | None = None):
+        from llm_shield.core.router import Router
         self._config = config
         self._detectors: list[BaseDetector] = detectors or []
         self._audit_logger = _build_audit_logger(config)
+        self.router = Router(config.router)
 
     # ------------------------------------------------------------------
     # Factory
@@ -90,6 +92,7 @@ def _parse_config(raw: dict[str, Any]) -> ShieldConfig:
     d = raw.get("detectors", {})
     audit = raw.get("audit", {})
     builtin = d.get("builtin", {})
+    routing = raw.get("routing", {})
     return ShieldConfig(
         builtin=builtin,
         regex_rules=d.get("regex", []),
@@ -101,6 +104,13 @@ def _parse_config(raw: dict[str, Any]) -> ShieldConfig:
         spacy_models=builtin.get("spacy_models", []),
         spacy_model=builtin.get("spacy_model", "ko_core_news_lg"),
         spacy_labels=set(builtin.get("spacy_labels", ["PS", "LC", "OG"])),
+        router=RouterConfig(
+            enabled=routing.get("enabled", False),
+            ollama_url=routing.get("ollama_url", "http://localhost:11434"),
+            ollama_model=routing.get("ollama_model", "llama3.2"),
+            threshold=float(routing.get("threshold", 5.0)),
+            label_weights=routing.get("label_weights", {}),
+        ),
     )
 
 

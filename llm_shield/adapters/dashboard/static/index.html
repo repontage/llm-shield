@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>llm-shield Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    * { font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace; }
+    .fade-in { animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0.5; } to { opacity: 1; } }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen p-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-8">
+    <div>
+      <h1 class="text-xl font-bold text-white tracking-tight">&#x1F6E1; llm-shield</h1>
+      <p class="text-slate-500 text-xs mt-0.5">Privacy-preserving LLM proxy — live monitoring</p>
+    </div>
+    <div class="text-right flex flex-col items-end gap-1">
+      <span class="inline-flex items-center gap-1.5 bg-emerald-950 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-800">
+        <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
+        LIVE
+      </span>
+      <p id="last-updated" class="text-slate-600 text-xs">연결 중...</p>
+    </div>
+  </div>
+
+  <!-- Summary Cards -->
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+    <div class="bg-slate-900 rounded-xl p-5 border border-slate-800">
+      <p class="text-slate-500 text-xs uppercase tracking-widest">총 요청</p>
+      <p id="total-requests" class="text-4xl font-bold text-white mt-2 tabular-nums">—</p>
+      <p class="text-slate-600 text-xs mt-1">requests processed</p>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-5 border border-slate-800">
+      <p class="text-slate-500 text-xs uppercase tracking-widest">마스킹 항목</p>
+      <p id="total-spans" class="text-4xl font-bold text-blue-400 mt-2 tabular-nums">—</p>
+      <p class="text-slate-600 text-xs mt-1">sensitive spans masked</p>
+    </div>
+    <div class="bg-slate-900 rounded-xl p-5 border border-slate-800">
+      <p class="text-slate-500 text-xs uppercase tracking-widest">Ollama 라우팅</p>
+      <p id="ollama-pct" class="text-4xl font-bold text-amber-400 mt-2 tabular-nums">—</p>
+      <p id="ollama-abs" class="text-slate-600 text-xs mt-1">high-sensitivity requests</p>
+    </div>
+  </div>
+
+  <!-- Charts Row -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+
+    <!-- Label Distribution -->
+    <div class="lg:col-span-2 bg-slate-900 rounded-xl p-5 border border-slate-800">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xs text-slate-500 uppercase tracking-widest">레이블 분포</h2>
+        <span class="text-slate-600 text-xs">마스킹 누적 횟수</span>
+      </div>
+      <div id="label-chart-wrap" style="position:relative; height:220px;">
+        <canvas id="label-chart"></canvas>
+        <p id="label-empty" class="absolute inset-0 flex items-center justify-center text-slate-600 text-sm hidden">
+          아직 데이터가 없습니다
+        </p>
+      </div>
+    </div>
+
+    <!-- Routing Donut -->
+    <div class="bg-slate-900 rounded-xl p-5 border border-slate-800 flex flex-col">
+      <h2 class="text-xs text-slate-500 uppercase tracking-widest mb-4">라우팅 비율</h2>
+      <div class="flex-1 flex flex-col items-center justify-center">
+        <div style="position:relative; width:160px; height:160px;">
+          <canvas id="routing-chart"></canvas>
+          <div id="routing-center" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+            <span class="text-2xl font-bold text-white tabular-nums" id="routing-center-pct">—</span>
+            <span class="text-xs text-slate-500">upstream</span>
+          </div>
+        </div>
+        <div class="flex gap-5 mt-5 text-xs text-slate-400">
+          <span class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>Upstream
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Ollama
+          </span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Recent Requests Table -->
+  <div class="bg-slate-900 rounded-xl p-5 border border-slate-800">
+    <h2 class="text-xs text-slate-500 uppercase tracking-widest mb-4">최근 요청</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-slate-600 text-xs border-b border-slate-800">
+            <th class="text-left pb-2 font-normal w-24">시각</th>
+            <th class="text-right pb-2 font-normal w-16">마스킹</th>
+            <th class="text-right pb-2 font-normal w-16">점수</th>
+            <th class="text-left pb-2 font-normal pl-4">감지 레이블</th>
+            <th class="text-right pb-2 font-normal w-24">라우팅</th>
+          </tr>
+        </thead>
+        <tbody id="recent-tbody">
+          <tr>
+            <td colspan="5" class="text-slate-600 py-8 text-center text-sm">
+              아직 요청이 없습니다
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+const LABEL_COLORS = {
+  PERSON:      '#ef4444',
+  EMAIL:       '#f97316',
+  PHONE:       '#eab308',
+  RRN:         '#dc2626',
+  API_KEY:     '#7c3aed',
+  JWT:         '#8b5cf6',
+  IP_ADDRESS:  '#06b6d4',
+  ORG:         '#10b981',
+  LOCATION:    '#3b82f6',
+  PROJECT:     '#a78bfa',
+  EMPLOYEE_ID: '#f43f5e',
+  ASSET:       '#14b8a6',
+  HOSTNAME:    '#64748b',
+};
+
+function color(label) { return LABEL_COLORS[label] || '#475569'; }
+
+// ── Chart instances ──────────────────────────────────────────────────
+let labelChart = null;
+let routingChart = null;
+
+function initLabelChart() {
+  const ctx = document.getElementById('label-chart').getContext('2d');
+  labelChart = new Chart(ctx, {
+    type: 'bar',
+    data: { labels: [], datasets: [{ data: [], backgroundColor: [], borderRadius: 3, borderWidth: 0 }] },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 200 },
+      plugins: { legend: { display: false }, tooltip: {
+        callbacks: { label: ctx => ` ${ctx.parsed.x.toLocaleString()}회` }
+      }},
+      scales: {
+        x: { ticks: { color: '#475569', font: { size: 11 } }, grid: { color: '#1e293b' } },
+        y: { ticks: { color: '#cbd5e1', font: { size: 12 } }, grid: { display: false } },
+      },
+    },
+  });
+}
+
+function initRoutingChart() {
+  const ctx = document.getElementById('routing-chart').getContext('2d');
+  routingChart = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: ['Upstream', 'Ollama'],
+      datasets: [{
+        data: [1, 0],
+        backgroundColor: ['#3b82f6', '#f59e0b'],
+        borderWidth: 0,
+        hoverOffset: 4,
+      }],
+    },
+    options: {
+      responsive: false,
+      cutout: '72%',
+      animation: { duration: 300 },
+      plugins: { legend: { display: false }, tooltip: {
+        callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed}건` }
+      }},
+    },
+  });
+}
+
+// ── Data updaters ────────────────────────────────────────────────────
+function updateCards(d) {
+  document.getElementById('total-requests').textContent = d.total_requests.toLocaleString();
+  document.getElementById('total-spans').textContent    = d.total_spans.toLocaleString();
+  const pct = d.total_requests > 0 ? Math.round(d.ollama_count / d.total_requests * 100) : 0;
+  document.getElementById('ollama-pct').textContent = pct + '%';
+  document.getElementById('ollama-abs').textContent = `${d.ollama_count}건 → Ollama`;
+}
+
+function updateLabelChart(labelCounts) {
+  const empty = document.getElementById('label-empty');
+  const sorted = Object.entries(labelCounts).sort(([,a],[,b]) => b - a).slice(0, 12);
+  if (!sorted.length) {
+    empty.classList.remove('hidden');
+    labelChart.data.labels = [];
+    labelChart.data.datasets[0].data = [];
+    labelChart.update('none');
+    return;
+  }
+  empty.classList.add('hidden');
+  labelChart.data.labels                       = sorted.map(([k]) => k);
+  labelChart.data.datasets[0].data             = sorted.map(([,v]) => v);
+  labelChart.data.datasets[0].backgroundColor  = sorted.map(([k]) => color(k) + 'cc');
+  labelChart.update('none');
+}
+
+function updateRoutingChart(upstream, ollama) {
+  const total = upstream + ollama;
+  routingChart.data.datasets[0].data = total > 0 ? [upstream, ollama] : [1, 0];
+  routingChart.update('none');
+  const upstreamPct = total > 0 ? Math.round(upstream / total * 100) : 100;
+  document.getElementById('routing-center-pct').textContent = upstreamPct + '%';
+}
+
+function updateTable(recent) {
+  const tbody = document.getElementById('recent-tbody');
+  if (!recent.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="text-slate-600 py-8 text-center text-sm">아직 요청이 없습니다</td></tr>';
+    return;
+  }
+  tbody.innerHTML = recent.map(r => {
+    const t = new Date(r.timestamp * 1000).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const badges = Object.entries(r.labels)
+      .map(([k, v]) => `<span class="inline-block px-1.5 py-0.5 rounded text-xs mr-1"
+        style="background:${color(k)}22;color:${color(k)};border:1px solid ${color(k)}44">${k}×${v}</span>`)
+      .join('');
+    const route = r.routed_to === 'ollama'
+      ? '<span class="text-amber-400 text-xs">&#x25CF; Ollama</span>'
+      : '<span class="text-blue-400 text-xs">&#x25CF; Upstream</span>';
+    const scoreClass = r.score >= 5 ? 'text-amber-400' : 'text-slate-500';
+    return `<tr class="border-b border-slate-800/60 hover:bg-slate-800/40 transition-colors">
+      <td class="py-2.5 text-slate-500 text-xs">${t}</td>
+      <td class="py-2.5 text-right tabular-nums">${r.span_count}</td>
+      <td class="py-2.5 text-right tabular-nums ${scoreClass} text-xs">${r.score}</td>
+      <td class="py-2.5 pl-4">${badges || '<span class="text-slate-700 text-xs">없음</span>'}</td>
+      <td class="py-2.5 text-right">${route}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── Fetch loop ───────────────────────────────────────────────────────
+async function fetchStats() {
+  try {
+    const res = await fetch('api/stats');
+    if (!res.ok) throw new Error(res.statusText);
+    const d = await res.json();
+    updateCards(d);
+    updateLabelChart(d.label_counts);
+    updateRoutingChart(d.upstream_count, d.ollama_count);
+    updateTable(d.recent);
+    document.getElementById('last-updated').textContent =
+      '갱신: ' + new Date().toLocaleTimeString('ko-KR');
+    document.getElementById('last-updated').classList.add('fade-in');
+  } catch (e) {
+    document.getElementById('last-updated').textContent = '연결 오류 — 재시도 중...';
+  }
+}
+
+initLabelChart();
+initRoutingChart();
+fetchStats();
+setInterval(fetchStats, 3000);
+</script>
+</body>
+</html>

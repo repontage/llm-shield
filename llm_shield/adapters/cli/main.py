@@ -85,8 +85,13 @@ def proxy(
     init(shield, upstream)
 
     console.print(f"[bold green]llm-shield proxy[/bold green] listening on http://{host}:{port}")
-    console.print(f"Upstream: {upstream}")
-    console.print(f"Config:   {config}")
+    console.print(f"  Upstream:  {upstream}")
+    console.print(f"  Config:    {config}")
+    if shield.router.enabled:
+        console.print(f"  Routing:   score ≥ {shield._config.router.threshold} → {shield._config.router.ollama_url}")
+    else:
+        console.print("  Routing:   disabled (all requests → upstream)")
+    console.print(f"  Dashboard: http://{host}:{port}/dashboard/")
 
     uvicorn.run(proxy_app, host=host, port=port)
 
