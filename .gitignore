@@ -1,0 +1,10 @@
+*.pyc
+__pycache__/
+*.egg-info/
+.eggs/
+dist/
+build/
+.env
+.venv
+llm_shield_audit.log
+.pytest_cache/
