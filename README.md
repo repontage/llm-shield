@@ -1,66 +1,65 @@
 # llm-shield
 
-**기업 환경에서 LLM을 안전하게 사용하기 위한 프라이버시 보호 프록시**
+**A privacy-preserving LLM proxy for enterprise environments**
 
-외부 LLM API로 요청을 보내기 전, 민감한 데이터를 로컬에서 익명화하고 응답 수신 후 원본으로 복원합니다.
-민감도가 높은 요청은 외부로 전송하지 않고 로컬 Ollama로 자동 라우팅합니다.
+Anonymizes sensitive data locally before sending requests to external LLM APIs, then restores the original values from the response. High-sensitivity requests are automatically routed to a local Ollama instance instead of leaving your network.
 
 ```
-앱/사용자
-    │  "김철수 부장 010-1234-5678 PRJ-HR-001"
+App / User
+    │  "John Smith called 010-1234-5678 about PRJ-HR-001"
     ▼
-[llm-shield]  ← 데이터는 여기에 머뭄
-    │  익명화: "__PERSON_1__ 부장 __PHONE_1__ __PROJECT_1__"
-    │  민감도 점수 계산 → 높으면 Ollama, 낮으면 외부 LLM
+[llm-shield]  ← data never leaves this boundary
+    │  anonymize: "__PERSON_1__ called __PHONE_1__ about __PROJECT_1__"
+    │  score sensitivity → high? route to Ollama : route to external LLM
     ▼
-[Ollama / 외부 LLM API]
-    │  "__PERSON_1__ 부장님께 __PROJECT_1__ 접근 권한을 부여하세요"
+[Ollama / External LLM API]
+    │  "Grant __PERSON_1__ access to __PROJECT_1__"
     ▼
-[llm-shield]  ← 역복원
-    │  "김철수 부장님께 PRJ-HR-001 접근 권한을 부여하세요"
+[llm-shield]  ← restore original values
+    │  "Grant John Smith access to PRJ-HR-001"
     ▼
-앱/사용자
+App / User
 ```
 
 ---
 
-## 주요 기능
+## Features
 
-- **4가지 사용 형태** — Proxy 서버, Python SDK, CLI, ASGI 미들웨어
-- **다국어 NER** — 한국어(`ko_core_news_lg`) + 영어(`en_core_web_lg`) 혼합 문서 지원
-- **2단계 커스터마이징** — YAML 설정(코딩 불필요) 또는 Python 플러그인
-- **온프레미스 라우팅** — 민감도 점수가 임계값 초과 시 Ollama로 자동 전환
-- **웹 대시보드** — 마스킹 현황 실시간 시각화
-- **안전한 폴백** — spaCy 미설치 시 regex 기반 감지로 자동 전환
+- **4 integration modes** — Proxy server, Python SDK, CLI, ASGI middleware
+- **Multilingual NER** — Korean (`ko_core_news_lg`) + English (`en_core_web_lg`) mixed documents
+- **2-level customization** — YAML config (no code) or Python plugins
+- **On-premises routing** — automatically switches to Ollama when sensitivity score exceeds threshold
+- **Live dashboard** — real-time visualization of masking activity
+- **Graceful fallback** — regex-based detection continues if spaCy is not installed
 
 ---
 
-## 설치
+## Installation
 
 ```bash
 git clone https://github.com/repontage/llm-shield.git
 cd llm-shield
 python -m venv .venv && source .venv/bin/activate
 
-# 기본 설치
+# Minimal install
 pip install -e ".[proxy,cli]"
 
-# spaCy 한국어/영어 NER 사용 시 (권장)
+# With spaCy NER (recommended)
 pip install -e ".[all]"
 python -m spacy download ko_core_news_lg
 python -m spacy download en_core_web_lg
 
-# 개발 환경
+# Development
 pip install -e ".[all,dev]"
 ```
 
 ---
 
-## 빠른 시작
+## Quick Start
 
-### Proxy 서버 (가장 간단)
+### Proxy server (zero code changes)
 
-기존 코드를 수정하지 않고 OpenAI API URL만 바꿉니다.
+Just change the `base_url` — everything else stays the same.
 
 ```bash
 llm-shield proxy --port 8080 --upstream https://api.openai.com
@@ -69,18 +68,17 @@ llm-shield proxy --port 8080 --upstream https://api.openai.com
 ```python
 from openai import OpenAI
 
-# base_url만 변경 — 나머지 코드는 그대로
-client = OpenAI(base_url="http://localhost:8080/v1")
+client = OpenAI(base_url="http://localhost:8080/v1")  # only this changes
 
 response = client.chat.completions.create(
     model="gpt-4o",
-    messages=[{"role": "user", "content": "김철수 부장 010-1234-5678에게 연락해줘"}],
+    messages=[{"role": "user", "content": "Contact John Smith at john@corp.com about PRJ-HR-001"}],
 )
-# llm-shield가 자동으로 익명화 → LLM 호출 → 역복원
+# llm-shield anonymizes → calls LLM → restores values transparently
 print(response.choices[0].message.content)
 ```
 
-대시보드: **http://localhost:8080/dashboard/**
+Dashboard available at **http://localhost:8080/dashboard/**
 
 ---
 
@@ -91,12 +89,12 @@ from llm_shield import Shield
 
 shield = Shield.from_config("config/rules.yaml")
 
-result = shield.anonymize("김철수 부장과 John Smith가 PRJ-HR-001 검토 중")
+result = shield.anonymize("John Smith and Jane Doe are reviewing PRJ-HR-001")
 print(result.anonymized)
-# → "__PERSON_1__ 부장과 __PERSON_2__가 __PROJECT_1__ 검토 중"
+# → "__PERSON_1__ and __PERSON_2__ are reviewing __PROJECT_1__"
 
-llm_response = call_llm(result.anonymized)          # 익명화된 텍스트로 LLM 호출
-restored = result.deanonymize(llm_response)          # 원본 복원
+llm_response = call_llm(result.anonymized)   # call LLM with anonymized text
+restored = result.deanonymize(llm_response)  # restore original values
 ```
 
 ---
@@ -104,19 +102,19 @@ restored = result.deanonymize(llm_response)          # 원본 복원
 ### CLI
 
 ```bash
-# 민감 데이터 감지 확인
-echo "홍길동 부장 hong@corp.com 010-9876-5432" | llm-shield check
+# Inspect what would be detected
+echo "Jane Doe  jane@corp.com  +1-555-1234" | llm-shield check
 
-# 익명화 후 파이프
+# Anonymize a file
 cat document.txt | llm-shield sanitize > anonymized.txt
 
-# 토큰 매핑도 출력
+# Show the token mapping
 cat report.txt | llm-shield sanitize --show-mapping
 ```
 
 ---
 
-### ASGI 미들웨어 (FastAPI / Django)
+### ASGI Middleware (FastAPI / Django)
 
 ```python
 from fastapi import FastAPI
@@ -128,11 +126,11 @@ app.add_middleware(LLMShieldMiddleware, config="config/rules.yaml")
 
 ---
 
-## 커스터마이징
+## Customization
 
-### 레벨 1 — YAML 설정 (코딩 불필요)
+### Level 1 — YAML config (no coding required)
 
-`config/rules.yaml`을 수정합니다.
+Edit `config/rules.yaml`:
 
 ```yaml
 detectors:
@@ -140,16 +138,15 @@ detectors:
     spacy_ner: true
     spacy_models:
       - model: ko_core_news_lg
-        labels: [PS, LC, OG]        # 한국어: 인물, 장소, 기관
+        labels: [PS, LC, OG]        # Korean: person, location, org
       - model: en_core_web_lg
-        labels: [PERSON, ORG, GPE]  # 영어: 인물, 기관, 지명
+        labels: [PERSON, ORG, GPE]  # English: person, org, geopolitical
     phone_number: true
     email: true
-    korean_rrn: true
     api_key: true
     ip_address: true
 
-  # 사내 코드 패턴 (정규식)
+  # Company-specific patterns (regex)
   regex:
     - name: project_code
       pattern: "PRJ-[A-Z]{2,5}-\\d{3,6}"
@@ -158,15 +155,15 @@ detectors:
       pattern: "EMP-\\d{6}"
       label: EMPLOYEE_ID
 
-  # 사내 키워드 (완전 일치)
+  # Exact-match keywords
   keywords:
     - label: PROJECT
-      words: ["프로젝트 알파", "Project Phoenix"]
+      words: ["Project Phoenix", "Operation Nightfall"]
 ```
 
-### 레벨 2 — Python 플러그인
+### Level 2 — Python plugin
 
-`llm_shield/detectors/custom/my_company.py` 생성:
+Create `llm_shield/detectors/custom/my_company.py`:
 
 ```python
 from llm_shield.core.base_detector import BaseDetector
@@ -176,11 +173,11 @@ class MyCompanyDetector(BaseDetector):
     name = "custom.my_company"
 
     def detect(self, text: str) -> list[Span]:
-        # DB 조회, ML 모델, 복잡한 규칙 등 자유롭게 구현
+        # DB lookups, ML models, complex rules — anything goes
         ...
 ```
 
-`config/rules.yaml`에 등록:
+Register it in `config/rules.yaml`:
 
 ```yaml
 detectors:
@@ -191,77 +188,77 @@ detectors:
 
 ---
 
-## 온프레미스 라우팅
+## On-premises Routing
 
-민감도 점수가 임계값 이상이면 외부 LLM 대신 로컬 Ollama로 자동 전환합니다.
+When the sensitivity score of a request meets or exceeds the configured threshold, llm-shield routes it to a local Ollama instance instead of the external LLM.
 
 ```yaml
 routing:
   enabled: true
   ollama_url: http://localhost:11434
   ollama_model: llama3.2
-  threshold: 5.0        # 이 점수 이상이면 Ollama로
+  threshold: 5.0
   label_weights:
-    RRN: 10             # 주민등록번호 하나 → 즉시 Ollama
+    SSN: 10         # triggers Ollama on its own
     API_KEY: 8
     PERSON: 3
     PHONE: 3
     EMAIL: 2
 ```
 
-| 예시 입력 | 점수 | 라우팅 |
-|---------|------|--------|
-| 일반 업무 메모 | 0 | 외부 LLM |
-| 이름 + 이메일 | 5 | Ollama |
-| 주민등록번호 포함 | 10 | Ollama |
+| Example input | Score | Routed to |
+|---|---|---|
+| General work memo | 0 | External LLM |
+| Name + email address | 5 | Ollama |
+| Contains SSN / credentials | 10 | Ollama |
 
-Ollama 설치: https://ollama.com → `ollama pull llama3.2`
-
----
-
-## 대시보드
-
-프록시 실행 중 **http://localhost:8080/dashboard/** 접속
-
-- 총 요청 수 / 마스킹 항목 수 / Ollama 라우팅 비율
-- 레이블별 감지 횟수 차트 (PERSON, EMAIL, PHONE 등)
-- Upstream vs Ollama 라우팅 비율
-- 최근 요청 테이블 (민감도 점수, 라우팅 결과 포함)
-- 3초마다 자동 갱신
+Install Ollama: https://ollama.com → `ollama pull llama3.2`
 
 ---
 
-## 프로젝트 구조
+## Dashboard
+
+Open **http://localhost:8080/dashboard/** while the proxy is running.
+
+- Total requests / masked spans / Ollama routing ratio
+- Label distribution chart (PERSON, EMAIL, PHONE, …)
+- Upstream vs Ollama routing donut chart
+- Recent requests table with sensitivity score and routing decision
+- Auto-refreshes every 3 seconds
+
+---
+
+## Project Structure
 
 ```
 llm_shield/
   core/
-    engine.py          # Shield 클래스 — 감지·익명화·역복원 파이프라인
-    router.py          # 민감도 점수 계산 + Ollama 라우팅 결정
-    stats.py           # 요청 통계 수집 (인메모리)
-    models.py          # 공통 데이터 타입
-    base_detector.py   # 플러그인 인터페이스
+    engine.py          # Shield class — detect · anonymize · restore pipeline
+    router.py          # Sensitivity scoring + Ollama routing decision
+    stats.py           # In-memory request statistics
+    models.py          # Shared data types
+    base_detector.py   # Plugin interface
   detectors/
     builtin/
-      pii.py           # 이름·전화·이메일·주민번호 (regex)
-      secrets.py       # API키·IP·JWT (regex)
-      spacy_kor.py     # 한국어/영어 NER (spaCy 다중 모델)
-    regex_detector.py  # YAML regex 규칙
-    keyword_detector.py# YAML 키워드 규칙
-    custom/            # 회사별 플러그인 위치
+      pii.py           # Name · phone · email · SSN (regex)
+      secrets.py       # API keys · IP · JWT (regex)
+      spacy_kor.py     # Korean/English NER (multi-model spaCy)
+    regex_detector.py  # YAML regex rules
+    keyword_detector.py# YAML keyword rules
+    custom/            # Drop your company plugins here
   adapters/
-    proxy/server.py    # OpenAI 호환 HTTP 프록시
-    middleware/        # FastAPI/Starlette ASGI 미들웨어
-    cli/main.py        # CLI (sanitize / check / proxy)
-    sdk/               # Python 라이브러리 진입점
-    dashboard/         # 웹 대시보드 (FastAPI + Chart.js)
+    proxy/server.py    # OpenAI-compatible HTTP proxy
+    middleware/        # FastAPI/Starlette ASGI middleware
+    cli/main.py        # CLI — sanitize / check / proxy
+    sdk/               # Python library entry point
+    dashboard/         # Web dashboard (FastAPI + Chart.js)
 config/
-  rules.yaml           # 회사가 커스터마이징하는 단일 설정 파일
+  rules.yaml           # Single file your company customizes
 ```
 
 ---
 
-## 테스트
+## Tests
 
 ```bash
 pytest tests/ -v
@@ -269,6 +266,6 @@ pytest tests/ -v
 
 ---
 
-## 라이선스
+## License
 
 MIT
